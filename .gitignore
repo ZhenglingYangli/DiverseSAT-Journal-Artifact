@@ -7,13 +7,15 @@
 /run_cluster_pipeline.sh
 
 # Generated inputs, outputs, and logs
-/benchmarks/
+/benchmarks/*
+!/benchmarks/README.md
 /results/
 /slurm/
 *.cnf
 *.wcnf
 *.out
 *.err
+!/examples/small_example.cnf
 
 # Python caches and environments
 __pycache__/

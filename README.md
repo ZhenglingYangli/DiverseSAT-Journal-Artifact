@@ -37,7 +37,8 @@ p cnf <number_of_variables> <number_of_clauses>
 ```
 
 Positive integers denote positive literals, negative integers denote negated
-literals, and every clause ends with `0`.
+literals, and every clause ends with `0`. See
+[`examples/small_example.cnf`](examples/small_example.cnf) for a small input.
 
 ---
 
@@ -49,6 +50,14 @@ DiverseSAT-Journal-Artifact/
 ├── LICENSE
 ├── requirements.txt
 ├── .gitignore
+├── benchmarks/
+│   └── README.md                  # Instructions for local benchmark data
+├── examples/
+│   └── small_example.cnf         # Small DIMACS example
+├── scripts/
+│   ├── run_baselines.sh          # Run both SAT-based baselines
+│   ├── run_cplex.sh              # Run all four CPLEX formulations
+│   └── run_maxsat.sh             # Generate OH, UNA, and BIN WCNFs
 └── solvers/
     ├── cadical/
     │   ├── cadical_enumerate.py   # Sequential enumeration baseline
@@ -146,6 +155,14 @@ not included. Public solver releases are listed by the
 In the commands below, replace `input.cnf` with a DIMACS CNF instance and
 replace `K` with the required number of models.
 
+### Small Example
+
+After installing PySAT, run both SAT-based baselines on the included example.
+
+```bash
+bash scripts/run_baselines.sh examples/small_example.cnf 3
+```
+
 ### CPLEX Formulations
 
 Run QIP with LEX.
@@ -206,6 +223,12 @@ python solvers/maxhs/run_solver.py \
 The CASH and WMaxCDCL entry points use the same options. Replace the entry
 point, solver name, and executable path accordingly.
 
+Generate all three MaxSAT encodings for one instance with the helper script.
+
+```bash
+bash scripts/run_maxsat.sh input.cnf output/ K SEv1
+```
+
 ### SAT-Based Baselines
 
 Run sequential CaDiCaL enumeration.
@@ -222,6 +245,13 @@ python solvers/cadical_greedy/cadical_greedy.py input.cnf K
 
 Both commands use PySAT's `Cadical195` interface by default. Use
 `--solver-name` to select another compatible PySAT solver.
+
+When CPLEX is installed, all four mathematical-programming formulations can
+be run sequentially with
+
+```bash
+bash scripts/run_cplex.sh input.cnf K SEv1
+```
 
 ### Batch Transformation
 
@@ -268,7 +298,8 @@ transformation times.
 
 The benchmark CNF files retain the terms of their original sources and are not
 redistributed here. Generated WCNF files, solver binaries, raw logs, processed
-results, and analysis outputs are also excluded from this code repository.
+results, and analysis outputs are also excluded from this code repository. See
+[`benchmarks/README.md`](benchmarks/README.md) for local-use instructions.
 
 ---
 
