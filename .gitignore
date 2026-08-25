@@ -1,0 +1,29 @@
+# Files retained locally but excluded from the public code repository
+/analysis/
+/codes/
+/jobs/
+/sumup/
+/tests/
+/run_cluster_pipeline.sh
+
+# Generated inputs, outputs, and logs
+/benchmarks/
+/results/
+/slurm/
+*.cnf
+*.wcnf
+*.out
+*.err
+
+# Python caches and environments
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+.test-deps/
+
+# Local configuration and archives
+.env
+*.tar.gz
+*.zip
