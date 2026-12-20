@@ -1,22 +1,16 @@
 #!/usr/bin/env python3
-"""Unified CPLEX solver for clean strict-SE DiverseSAT reruns."""
+"""Solve the QIP, OH, UNA and BIN formulations with CPLEX."""
 
 from __future__ import annotations
 
 import argparse
-import os
-import sys
-import time
 from math import floor, log2
-from pathlib import Path
 
 import cplex
 from pysat.formula import CNF
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from common.config import CUTOFF_SECONDS  # noqa: E402
-from common.dimacs import load_cnf  # noqa: E402
-from common.se_constraints import add_se_constraints  # noqa: E402
+from common.dimacs import load_cnf
+from common.distinctness import add_se_constraints
 
 
 class CplexBuilder:
@@ -83,11 +77,12 @@ def create_cplex_instance(cutoff: int) -> cplex.Cplex:
     prob = cplex.Cplex()
     prob.objective.set_sense(prob.objective.sense.maximize)
     prob.parameters.threads.set(1)
-    prob.parameters.clocktype.set(1)
+    prob.parameters.clocktype.set(1)  # CPU seconds
     prob.parameters.timelimit.set(cutoff)
     prob.parameters.mip.tolerances.integrality.set(0)
     prob.parameters.mip.tolerances.mipgap.set(0)
     prob.parameters.mip.tolerances.absmipgap.set(0)
+    prob.set_results_stream(None)
     prob.set_log_stream(None)
     prob.set_error_stream(None)
     prob.set_warning_stream(None)
@@ -120,7 +115,7 @@ def add_oh(builder: CplexBuilder, n: int, k: int, v, u) -> None:
         )
 
 
-def add_qip(builder: CplexBuilder, n: int, k: int, v) -> None:
+def add_qp(builder: CplexBuilder, n: int, k: int, v) -> None:
     prob = builder.prob
     integer = prob.variables.type.integer
     for j in range(1, n + 1):
@@ -191,8 +186,8 @@ def build_problem(cnf: CNF, k: int, encoding: str, se_mode: str, cutoff: int) ->
             v(i, j)
     add_cnf_constraints(builder, cnf, k, v)
 
-    if encoding in {"QIP", "QP"}:
-        add_qip(builder, n, k, v)
+    if encoding in {"QP", "QIP"}:
+        add_qp(builder, n, k, v)
     elif encoding == "OH":
         add_oh(builder, n, k, v, u)
     elif encoding == "UNA":
@@ -206,18 +201,27 @@ def build_problem(cnf: CNF, k: int, encoding: str, se_mode: str, cutoff: int) ->
     return prob
 
 
-def decoded_hamming(prob: cplex.Cplex, n: int, k: int):
-    """Pairwise Hamming of the k model rows. None if any V_*_* is missing."""
+def decoded_hamming(prob: cplex.Cplex, cnf, k: int):
+    """Return the diversity only for distinct, satisfying binary rows."""
+    n = cnf.nv
     models = []
     try:
         for i in range(1, k + 1):
             row = []
             for j in range(1, n + 1):
                 val = prob.solution.get_values(f"V_{i}_{j}")
-                row.append(1 if float(val) >= 0.5 else 0)
+                if min(abs(val), abs(val - 1)) > 1e-6:
+                    return None
+                row.append(int(round(val)))
+            if not all(any(row[abs(lit)-1] == (lit > 0) for lit in clause) for clause in cnf.clauses):
+                return None
+            if row in models:
+                return None
             models.append(row)
-    except Exception:
+    except cplex.exceptions.CplexError:
         return None
+    for row in models:
+        print("c witness", "".join(map(str, row)))
     total = 0
     for i in range(k):
         for i2 in range(i + 1, k):
@@ -230,59 +234,33 @@ def main() -> None:
     parser.add_argument("input_path")
     parser.add_argument("k", type=int)
     parser.add_argument("encoding", choices=["QIP", "QP", "OH", "UNA", "BIN"])
-    parser.add_argument("se_mode", choices=["SEv1", "SEv3"])
-    parser.add_argument("--cutoff", type=int, default=CUTOFF_SECONDS)
+    parser.add_argument("se_mode", choices=["LEX", "DIAG", "SEv1", "SEv3"])
+    parser.add_argument("--cutoff", type=int, default=7200)
     args = parser.parse_args()
+    if args.k < 2:
+        parser.error("k must be at least 2")
 
-    start = time.time()
+    if args.cutoff <= 0:
+        parser.error("cutoff must be positive")
     cnf = load_cnf(args.input_path)
-    read_end = time.time()
-    prob = build_problem(cnf, args.k, args.encoding, args.se_mode, args.cutoff)
-    trans_end = time.time()
-    try:
-        prob.solve()
-    except cplex.exceptions.errors.CplexSolverError as exc:
-        end = time.time()
-        print("@@@ out_of_memory" if "1001" in str(exc) else f"@@@ solver_error")
-        print(
-            f">>> Benchmark {os.path.basename(args.input_path)} k {args.k} encoding {args.encoding} se {args.se_mode} "
-            f"OPT  TimeCost {end - start} TimeSolve {end - trans_end} "
-            f"TimeRead {read_end - start} TimeTrans {trans_end - read_end} "
-            f"status {exc} code 1001"
-        )
+    if any(not clause for clause in cnf.clauses) or (args.k - 1).bit_length() > cnf.nv:
+        print("infeasible")
         return
-    end = time.time()
-
-    code = prob.solution.get_status()
-    status = prob.solution.status[code]
-    # Proven-optimal CPLEX status codes (version-independent):
-    #   1   CPX_STAT_OPTIMAL      (LP/QP continuous)
-    #   101 CPXMIP_OPTIMAL        (MIP/MIQP exact optimum)
-    #   102 CPXMIP_OPTIMAL_TOL    (MIP/MIQP optimum proven within gap tolerance)
-    OPTIMAL_CODES = {1, 101, 102}
-    feasible = prob.solution.is_primal_feasible()
-    raw_obj = ""
-    opt = ""
-    decoded = ""
-    if feasible:
-        raw_obj = int(round(prob.solution.get_objective_value()))
-        ham = decoded_hamming(prob, cnf.nv, args.k)
-        decoded = "" if ham is None else ham
-        # BEST / OPT is Hamming when the model rows can be read; otherwise the
-        # solver objective (legacy). Incomplete BIN can make the latter negative.
-        opt = decoded if decoded != "" else raw_obj
-    if code in OPTIMAL_CODES:
-        print("@@@ optimal")
-    else:
-        print(f"@@@ {status}")
-    print(
-        f">>> Benchmark {os.path.basename(args.input_path)} k {args.k} encoding {args.encoding} se {args.se_mode} "
-        f"OPT {opt} obj {raw_obj} decoded {decoded} TimeCost {end - start} TimeSolve {end - trans_end} "
-        f"TimeRead {read_end - start} TimeTrans {trans_end - read_end} "
-        f"status {status} code {code}"
-    )
+    with build_problem(cnf, args.k, args.encoding, args.se_mode, args.cutoff) as prob:
+        prob.solve()
+        code = prob.solution.get_status()
+        print("CPLEX status:", prob.solution.get_status_string())
+        if not prob.solution.is_primal_feasible():
+            return
+        score = decoded_hamming(prob, cnf, args.k)
+        if score is None:
+            raise ValueError("CPLEX returned an invalid or incomplete model set")
+        objective = prob.solution.get_objective_value()
+        if code == 101 and abs(objective - score) < 1e-6:
+            print(f"solver-reported optimum: diversity {score}")
+        else:
+            print(f"feasible: diversity {score}, solver objective {objective}")
 
 
 if __name__ == "__main__":
     main()
-

@@ -1,28 +1,17 @@
-#!/usr/bin/env python3
-"""Compile CNF to WCNF for strict SE reruns.
-
-Usage:
-  python3 cnf_to_wcnf.py input.cnf output.wcnf K ENCODING SE_MODE
-
-ENCODING in {OH, UNA, BIN}; SE_MODE in {SEv1, SEv3}.
-"""
+"""Compile a Diverse SAT instance to weighted partial MaxSAT."""
 
 from __future__ import annotations
 
 import argparse
-import os
-import sys
-import time
-from math import floor, log2
 from pathlib import Path
+from math import floor, log2
 
 from pysat.formula import CNF, IDPool, WCNF
 from pysat.pb import EncType, PBEnc
 import pysat.card as card
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from common.dimacs import load_cnf  # noqa: E402
-from common.se_constraints import add_se_constraints  # noqa: E402
+from common.dimacs import load_cnf
+from common.distinctness import add_se_constraints
 
 
 PB_ENCODING = EncType.best
@@ -32,7 +21,7 @@ def compile_wcnf(cnf: CNF, k: int, encoding: str, se_mode: str) -> tuple[WCNF, i
     encoding = encoding.upper()
     if encoding not in {"OH", "UNA", "BIN"}:
         raise ValueError(f"unsupported encoding {encoding!r}")
-    if se_mode not in {"SEv1", "SEv3"}:
+    if se_mode not in {"LEX", "DIAG", "SEv1", "SEv3"}:
         raise ValueError(f"unsupported SE mode {se_mode!r}")
 
     vpool = IDPool(start_from=1)
@@ -121,6 +110,10 @@ def compile_wcnf(cnf: CNF, k: int, encoding: str, se_mode: str) -> tuple[WCNF, i
                     delta += 2 ** (i + ip)
 
     se_count = add_se_constraints(se_mode, wcnf.append, new_var, v, k, n)
+    # Record original IDs after allocation so clause order and numbering are preserved.
+    wcnf.comments.append("c diversat-projection-v1")
+    for i in range(1, k + 1):
+        wcnf.comments.append("c row " + " ".join(str(v(i, j)) for j in range(1, n + 1)))
     return wcnf, obj_sum, delta, se_count
 
 
@@ -130,27 +123,27 @@ def main() -> None:
     parser.add_argument("output_path")
     parser.add_argument("k", type=int)
     parser.add_argument("encoding", choices=["OH", "UNA", "BIN"])
-    parser.add_argument("se_mode", choices=["SEv1", "SEv3"])
+    parser.add_argument("se_mode", choices=["LEX", "DIAG", "SEv1", "SEv3"])
+    parser.add_argument("--legacy", action="store_true", help="write a p wcnf header")
     args = parser.parse_args()
+    if args.k < 2:
+        parser.error("k must be at least 2")
 
-    start = time.time()
+    output = Path(args.output_path)
+    if output.resolve() == Path(args.input_path).resolve():
+        parser.error("Use a separate output path")
     cnf = load_cnf(args.input_path)
-    read_end = time.time()
-    wcnf, obj_sum, delta, se_count = compile_wcnf(cnf, args.k, args.encoding, args.se_mode)
-    transform_end = time.time()
-
-    os.makedirs(os.path.dirname(args.output_path) or ".", exist_ok=True)
-    wcnf.to_file(args.output_path)
-    print_end = time.time()
-
-    print(
-        f"Benchmark {os.path.basename(args.input_path)} k {args.k} encoding {args.encoding} se {args.se_mode} "
-        f"obj_sum {obj_sum} delta {delta} se_hard {se_count} "
-        f"whole_trans_time {print_end - start} read_time {read_end - start} "
-        f"transform_time {transform_end - read_end} print_time {print_end - transform_end}"
-    )
+    wcnf, obj_sum, delta, _ = compile_wcnf(cnf, args.k, args.encoding, args.se_mode)
+    offset = obj_sum - delta
+    wcnf.comments.append(f"c diversity-offset {offset}")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with output.open("x", encoding="ascii", newline="\n") as stream:
+            wcnf.to_fp(stream, format="legacy" if args.legacy else "mse22")
+    except FileExistsError:
+        parser.error(f"{output} already exists. Choose a new WCNF path.")
+    print(f"{output}: optimal diversity = {offset} - optimum cost")
 
 
 if __name__ == "__main__":
     main()
-

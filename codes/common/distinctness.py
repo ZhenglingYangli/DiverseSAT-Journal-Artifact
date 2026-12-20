@@ -1,18 +1,4 @@
-#!/usr/bin/env python3
-"""Strict symmetry/uniqueness constraints for clean reruns.
-
-This file intentionally does NOT reproduce the historical exp1/exp2 non-strict
-SEv1 chain.  The journal rerun uses explicit distinctness:
-
-  SEv1:
-    SE-1/2/3 lex-prefix chain
-    SE-4 Y_{i,j} <=> V_{i,j} XOR V_{i+1,j}
-    SE-5 OR_j Y_{i,j}
-
-  SEv3:
-    diagonal dominance V_{j,j} -> V_{i,j}
-    explicit pairwise distinctness for every pair of models
-"""
+"""LEX and DIAG constraints shared by the CPLEX and MaxSAT formulations."""
 
 from __future__ import annotations
 
@@ -98,9 +84,8 @@ def add_se_constraints(
     k: int,
     n: int,
 ) -> int:
-    if mode == "SEv1":
+    if mode in ("LEX", "SEv1"):
         return add_strict_sev1(add_clause, new_var, v, k, n)
-    if mode == "SEv3":
+    if mode in ("DIAG", "SEv3"):
         return add_sev3_with_distinct(add_clause, new_var, v, k, n)
     raise ValueError(f"unknown SE mode: {mode}")
-

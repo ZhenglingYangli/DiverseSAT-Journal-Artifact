@@ -6,23 +6,10 @@ from __future__ import annotations
 import argparse
 from itertools import product
 import os
-from pathlib import Path
-import sys
-import time
+import signal
 
-from pysat.solvers import Solver
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from common.dimacs import load_cnf  # noqa: E402
-
-
-def diversity(models: list[list[int]], n: int) -> int:
-    counts = [0] * (n + 1)
-    for model in models:
-        for lit in model:
-            if 0 < lit <= n:
-                counts[lit] += 1
-    return sum(counts[j] * (len(models) - counts[j]) for j in range(1, n + 1))
+from common.dimacs import load_cnf, report_selection
+from common.external_sat import IncrementalSAT
 
 
 def expand_full_models(model: list[int], n: int):
@@ -42,15 +29,18 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input_path")
     parser.add_argument("k", type=int)
-    parser.add_argument("--solver-name", default="Cadical195")
     args = parser.parse_args()
+    if args.k < 2:
+        parser.error("k must be at least 2")
+    if not os.environ.get("CADICAL_LIBRARY"):
+        parser.error("Set CADICAL_LIBRARY to the CaDiCaL 3.1.0 shared library")
 
-    start = time.time()
+    # Allow Ctrl-C to stop a native solver call.
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
     cnf = load_cnf(args.input_path)
-    read_end = time.time()
     models: list[list[int]] = []
     seen: set[tuple[int, ...]] = set()
-    with Solver(name=args.solver_name, bootstrap_with=cnf.clauses) as solver:
+    with IncrementalSAT(cnf.clauses) as solver:
         for model in solver.enum_models():
             for full in expand_full_models(model, cnf.nv):
                 key = tuple(full)
@@ -62,18 +52,10 @@ def main() -> None:
                     break
             if len(models) == args.k:
                 break
+        print(f"c enumeration cadical-3.1.0 incremental expand calls {solver.calls}")
 
-    dist = diversity(models, cnf.nv) if models else 0
-    elapsed = time.time() - start
-    status = "completed" if len(models) == args.k else "incomplete"
-    print(f"@@@ {status}")
-    print(
-        f">>> Benchmark {os.path.basename(args.input_path)} k {args.k} nb_model {len(models)} "
-        f"OPT {dist} TimeCost {elapsed} TimeSolve {elapsed - (read_end - start)} "
-        f"TimeRead {read_end - start} TimeTrans 0"
-    )
+    report_selection(cnf, models, args.k)
 
 
 if __name__ == "__main__":
     main()
-
