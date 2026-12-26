@@ -7,22 +7,27 @@ from pathlib import Path
 from math import floor, log2
 
 from pysat.formula import CNF, IDPool, WCNF
-from pysat.pb import EncType, PBEnc
 import pysat.card as card
 
 from common.dimacs import load_cnf
 from common.distinctness import add_se_constraints
 
 
-PB_ENCODING = EncType.best
-
-
 def compile_wcnf(cnf: CNF, k: int, encoding: str, se_mode: str) -> tuple[WCNF, int, int, int]:
+    if k < 2:
+        raise ValueError("k must be at least 2")
     encoding = encoding.upper()
     if encoding not in {"OH", "UNA", "BIN"}:
         raise ValueError(f"unsupported encoding {encoding!r}")
     if se_mode not in {"LEX", "DIAG", "SEv1", "SEv3"}:
         raise ValueError(f"unsupported SE mode {se_mode!r}")
+    # UNA uses only cardinality constraints. The other encodings also need PB.
+    if encoding in {"OH", "BIN"}:
+        try:
+            import pindakaas  # noqa: F401
+        except ImportError as exc:
+            raise ImportError("OH and BIN require pindakaas. Install requirements.txt.") from exc
+        from pysat.pb import EncType, PBEnc
 
     vpool = IDPool(start_from=1)
     v = lambda i, j: vpool.id(f"V@{i}@{j}")
@@ -56,7 +61,7 @@ def compile_wcnf(cnf: CNF, k: int, encoding: str, se_mode: str) -> tuple[WCNF, i
                     weights=[i for i in range(1, k + 1)] + [1] * k,
                     bound=k,
                     vpool=vpool,
-                    encoding=PB_ENCODING,
+                    encoding=EncType.best,
                 )
             )
             for i in range(1, k + 1):
@@ -97,7 +102,7 @@ def compile_wcnf(cnf: CNF, k: int, encoding: str, se_mode: str) -> tuple[WCNF, i
                     weights=[2**i for i in range(0, log_k + 1)] + [1] * k,
                     bound=k,
                     vpool=vpool,
-                    encoding=PB_ENCODING,
+                    encoding=EncType.best,
                 )
             )
             for i in range(0, log_k + 1):

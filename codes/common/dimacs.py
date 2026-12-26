@@ -10,10 +10,16 @@ from pysat.formula import CNF
 
 def declared_var_count(path: str | Path) -> int | None:
     """Return the variable count declared by the DIMACS ``p cnf`` header."""
-    for line in Path(path).read_text(errors="replace").splitlines():
-        parts = line.strip().split()
-        if len(parts) >= 4 and parts[0] == "p" and parts[1] == "cnf":
-            return int(parts[2])
+    # Several benchmarks contain millions of clauses. Stop at the header
+    # instead of materializing another copy of the entire formula.
+    with Path(path).open(encoding="ascii", errors="replace") as stream:
+        for line in stream:
+            parts = line.split()
+            if not parts or parts[0] == "c":
+                continue
+            if len(parts) >= 4 and parts[:2] == ["p", "cnf"]:
+                return int(parts[2])
+            break
     return None
 
 
