@@ -72,7 +72,7 @@ for the original competition launchers.
 
 | Solver | Example command from its binary directory |
 | --- | --- |
-| MaxHS | `./maxhs /absolute/path/to/legacy.wcnf` |
+| MaxHS 5.0.0 | `./maxhs /absolute/path/to/legacy.wcnf` |
 | UWrMaxSAT2026 | `./run_EXACT-W /absolute/path/to/modern.wcnf` |
 | WMaxCDCL2026S6 | `./run_EXACT-W_wmaxcdclS6 /absolute/path/to/modern.wcnf` |
 | EvalMaxRes | `./run_EXACT-W_eval /absolute/path/to/modern.wcnf` |
@@ -122,9 +122,12 @@ The experiment scripts requested an exclusive node in the MatriCS
 10 independent runs shared the allocation. The time limit was 7,200
 seconds per run. The commands above run individual instances without Slurm.
 
-The archived runner passed only the WCNF path to MaxHS.
-The result summaries do not record the executable version or its internal
-thread count. For the three [2026 MaxSAT Evaluation](https://maxsat-evaluations.github.io/2026/exact-weighted-ranking.html)
+The archived MaxHS log for `mc2024_track1_187` (OH, LEX, `k = 4`) dated
+July 15, 2026 reports `c MaxHS 5.0.0`. The runner passed only the WCNF path
+to MaxHS. It set no thread count on the command line and enforced the
+7,200-second limit externally.
+
+For the three [2026 MaxSAT Evaluation](https://maxsat-evaluations.github.io/2026/exact-weighted-ranking.html)
 solvers, the experiments reused 7,800 WCNF inputs and regenerated 870
 with PySAT 1.9.dev24. Regenerating every input with the current dependencies
 may change auxiliary variables and clause ordering.
