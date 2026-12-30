@@ -5,3 +5,4 @@ __pycache__/
 *.log
 *.cnf
 !examples/*.cnf
+/results/output/
